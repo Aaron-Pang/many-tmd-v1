@@ -16,67 +16,85 @@ from .core import (FEATURES, PROTOCOL, RATES, SENSORS, atomic_write,
                    code_fingerprint, digest, environment, file_hash, read_json,
                    verify_prepared, write_json)
 
-
+# Recursively find all the files with extension .json or .json.gz within root directory that are not metadata files.
 def discover(root):
     return sorted(p for p in root.rglob("*") if p.is_file()
                   and (p.name.endswith(".json") or p.name.endswith(".json.gz"))
                   and not p.name.endswith(".metadata.json")
                   and not any(part.startswith(".") for part in p.relative_to(root).parts))
 
-
+# AP: I believe this function returns a list of metadata files associated with a session (checking for different formats).
 def sidecars(path):
     return [p for p in (path.with_suffix(f"{path.suffix}.metadata.json"),
                        path.with_suffix(".metadata.json")) if p.exists()]
 
-
+# AP: I may need to create a new version of this function that can handle the different format of other datasets.
 def load_session(path, labels, minimum_seconds):
+    # Open the file. Can be either .json or .json.gz
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as stream:
         payload = json.load(stream)
+
+    # AP: If payload or metadata are not dictionaries, error.
     metadata = read_json(sidecars(path)[0]) if sidecars(path) else {}
     if not isinstance(payload, dict) or not isinstance(metadata, dict):
         raise ValueError("Session and metadata must be JSON objects")
+
     # Reject conflicting identities instead of placing the same person on both sides of a fold.
     for field in ("participant_id", "session_id", "collection_country_code"):
         a, b = payload.get(field), metadata.get(field)
         if a is not None and b is not None and a != b:
             raise ValueError(f"Conflicting {field} in payload and sidecar")
+
     info = {**payload, **metadata}
     country = info.get("collection_country_code")
     record = {"session_id": str(info.get("session_id") or path.name.removesuffix(".gz").removesuffix(".json")),
               "participant_id": info.get("participant_id"), "country": country,
               "vehicle_type": str(payload.get("vehicle_type") or metadata.get("vehicle_type") or "").lower()}
+
+    # AP: Reject sessions not in AU, with unsupported vehicle types, or is missing the participant ID.
     if country != "AU":
         return record, None, "missing_country" if country is None else "non_AU"
     if record["vehicle_type"] not in labels:
         return record, None, "unsupported_class"
     if not isinstance(record["participant_id"], str) or not record["participant_id"].strip():
         return record, None, "missing_participant"
+
+    # AP: If there is a "raw" directory in the path, check that the participant ID matches the directory name.
     if "raw" in path.parts:
         index = path.parts.index("raw")
         if index + 2 < len(path.parts) and path.parts[index + 1] != record["participant_id"]:
             raise ValueError("Participant sidecar/path mismatch")
+
+    # AP: The payload must have a list of samples.
     samples = payload.get("samples")
     if not isinstance(samples, list) or not samples:
         return record, None, "no_samples"
+
+    # AP: Session samples must have a timestamp.
     frame = pd.DataFrame(samples)
     if "ts" not in frame:
         raise ValueError("Session samples lack ts")
+
+    # AP: Reformat and preprocess data.
     frame = frame.reindex(columns=["ts", *[c for cols in SENSORS.values() for c in cols]])
     frame = frame.apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan)
     frame = frame.dropna(subset=["ts"])
     frame["ts"] = frame.ts.astype("int64")
+
     # Payload trim bounds have the same precedence as the reference; zero is a valid bound.
     bounds = [payload.get(k) if payload.get(k) is not None else metadata.get(k)
               for k in ("trimmed_start_ms", "trimmed_end_ms")]
     if all(v is not None for v in bounds):
         frame = frame[frame.ts.between(int(bounds[0]), int(bounds[1]))]
+    # AP: Sort DataFrame by timestamp.
     frame = frame.sort_values("ts", kind="stable").reset_index(drop=True)
     if frame.empty:
         return record, None, "no_usable_samples"
     record["duration_seconds"] = float((frame.ts.max() - frame.ts.min()) / 1000)
     if record["duration_seconds"] < minimum_seconds:
         return record, None, "duration_below_maximum_window"
+
     record["label"] = labels[record["vehicle_type"]]
     return record, frame, None
 
