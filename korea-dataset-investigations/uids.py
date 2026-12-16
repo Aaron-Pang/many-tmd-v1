@@ -1,37 +1,49 @@
 #!/usr/bin/env python3
-#/media/sf_NOR_Data/Korea/01.원천데이터/교통수단판별/4.IMU
+#/media/sf_NOR_Data/Korea/01.원천데이터/교통수단판별
 """Count distinct file names beneath a root directory."""
 
 import argparse
 import os
+import pandas as pd
 from pathlib import Path
 
 
-def get_unique_filenames(root: Path) -> int:
-    filenames: set[str] = set()
+def get_unique_filenames(root: Path) -> set[Path]:
+    filenames: set[Path] = set()
 
     def raise_walk_error(error: OSError) -> None:
         raise error
 
-    for _, _, files in os.walk(root, onerror=raise_walk_error):
-        filenames.update(files)
+    for directory, _, files in os.walk(root, onerror=raise_walk_error):
+        filenames.update(
+            Path(directory) / filename for filename in files
+            if filename.endswith("-Dataset.csv")
+        )
 
     return filenames
 
-def get_uids(filenames) -> list[str]:
-    uidsessions = []
-    for i in filenames:
-        i = i.replace("TMC-AP-", "")
-        i = i.replace("TMC-BTS-", "")
-        i = i.replace("TMC-GPS-", "")
-        i = i.replace("TMC-IMU-", "")
-        i = i.replace("-Dataset.csv", "")
-        i = i[:-1]
-        
-        if i not in uidsessions:
-            uidsessions.append(i)
-  
-    return uidsessions
+def get_uids(filenames: set[Path]) -> pd.DataFrame:
+    uid_modes: dict[str, str] = {}
+    for filepath in sorted(filenames):
+        uid = filepath.name
+        uid = uid.replace("TMC-AP-", "")
+        uid = uid.replace("TMC-BTS-", "")
+        uid = uid.replace("TMC-GPS-", "")
+        uid = uid.replace("TMC-IMU-", "")
+        uid = uid.replace("-Dataset.csv", "")
+        uid = uid[:-1]
+        transport_mode = filepath.parent.name
+
+        if uid in uid_modes and uid_modes[uid] != transport_mode:
+            raise ValueError(
+                f"UID {uid!r} appears under multiple transport modes: "
+                f"{uid_modes[uid]!r} and {transport_mode!r}"
+            )
+        uid_modes[uid] = transport_mode
+
+    return pd.DataFrame(
+        [{"UID": uid, "Mode": mode} for uid, mode in sorted(uid_modes.items())]
+    )
 
 def main() -> int:
     parser = argparse.ArgumentParser(
@@ -48,9 +60,10 @@ def main() -> int:
     except OSError as error:
         parser.error(f"could not search {args.root}: {error}")
 
-    uidsessions = get_uids(filenames)
-  
-    print(len(uidsessions))
+    df = get_uids(filenames)
+    df.sort_values(by=["Mode"], inplace=True)
+    print(len(df), "Unique UIDs")
+    print(df)
 
     return 0
 
