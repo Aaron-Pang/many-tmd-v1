@@ -281,6 +281,7 @@ def _snapshot_file(root, relative, sha256, run):
 
 def prepare(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
+    # AP: inputs is a list of dictionaries with the path to session data.
     inputs = inventory(root)
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
                 "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
