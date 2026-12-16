@@ -95,8 +95,10 @@ def main() -> int:
         df.loc[df["UID"] == uid, "Max_Timestamp"] = max_timestamp
         df.loc[df["UID"] == uid, "Duration"] = max_timestamp - min_timestamp
             
-    print(len(df), "Unique UIDs")
-    print(df["Duration"].unique(), "unique durations")
+    print("No. unique UIDs:", len(df))
+    print("Unique durations:", df["Duration"].unique())
+    print("Earliest timestamp:", df["Min_Timestamp"].min())
+    print("Latest timestamp:", df["Max_Timestamp"].max())
 
     df.to_csv("uids_with_imu_filenames.csv", index=False, columns=["UID", "Mode", "Min_Timestamp", "Max_Timestamp", "Duration"])
 
