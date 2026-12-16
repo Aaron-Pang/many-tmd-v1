@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-#/media/sf_NOR_Data/Korea/01.원천데이터/교통수단판별
 """Count distinct file names beneath a root directory."""
-
-# I want to add a column to the output dataframe that contains a list of IMU filenames for each UID.
 
 import argparse
 import os
@@ -81,12 +78,27 @@ def main() -> int:
         imu_filenames[uid] = data_files
 
     df["IMU_Filenames"] = df["UID"].map(imu_filenames)
-                    
 
+    # Find min and max timestamps within the files
+    count = 0;
+    for uid in df["UID"]:
+        min_timestamp = None
+        max_timestamp = None
+        for file in df.loc[df["UID"] == uid, "IMU_Filenames"].values[0]:
+            # Open the CSV file and read the timestamps
+            temp_df = pd.read_csv(DATASET_PATH / "4.IMU" / df.loc[df["UID"] == uid, "Mode"].values[0] / file)
+            if min_timestamp is None or temp_df["timestamp"].min() < min_timestamp:
+                min_timestamp = temp_df["timestamp"].min()
+            if max_timestamp is None or temp_df["timestamp"].max() > max_timestamp:
+                max_timestamp = temp_df["timestamp"].max()
+        df.loc[df["UID"] == uid, "Min_Timestamp"] = min_timestamp
+        df.loc[df["UID"] == uid, "Max_Timestamp"] = max_timestamp
+        df.loc[df["UID"] == uid, "Duration"] = max_timestamp - min_timestamp
+            
     print(len(df), "Unique UIDs")
-    print(df)
+    print(df["Duration"].unique(), "unique durations")
 
-    df.to_csv("uids_with_imu_filenames.csv", index=False)
+    df.to_csv("uids_with_imu_filenames.csv", index=False, columns=["UID", "Mode", "Min_Timestamp", "Max_Timestamp", "Duration"])
 
     return 0
 
