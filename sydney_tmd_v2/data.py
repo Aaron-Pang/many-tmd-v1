@@ -145,10 +145,10 @@ def inventory(root):
             raise ValueError(f"No session JSON files found under {root}")
         # AP: Here should probably convert NOR data into parquet files, then return list of directories to keep consistency
         # AP: return additonal dataset label for identification?
-        return paths[0]
+        return paths[0], "NOR"
     return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path),
              "sidecars": {p.relative_to(root).as_posix(): file_hash(p) for p in sidecars(path)}}
-            for path in paths]
+            for path in paths], "Sydney"
 
 
 def _seed(seed, *parts):
@@ -295,7 +295,7 @@ def _snapshot_file(root, relative, sha256, run):
 def prepare(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
     # AP: inputs is a list of dictionaries with the path to session data.
-    inputs = inventory(root)
+    inputs, dataset = inventory(root)
     
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
                 "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
