@@ -1,15 +1,19 @@
 from pathlib import Path
 from sydney_tmd_v2.config import load_config
-from sydney_tmd_v2.data import discover_nor, load_session
+from sydney_tmd_v2.data import inventory, load_session
 
 root = Path("/media/sf_NOR_Data/nor-tmd-data")
 config = load_config("experiment.json")
 
-paths = discover_nor(root)
+paths = inventory(root)
 #print(f"Found {len(paths)} session files")
 
+'''
 for path in paths:
     print(path)
+'''
+
+print(paths)
 
 '''
 record, frame, reason = load_session(

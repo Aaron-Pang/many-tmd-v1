@@ -137,9 +137,13 @@ def extract(frame, seconds, feature_names=FEATURES):
 
 
 def inventory(root):
+    # Check for Sydney first, then NOR
     paths = discover_sydney(root)
     if not paths:
-        raise ValueError(f"No session JSON files found under {root}")
+        paths = discover_nor(root)
+        if not paths:
+            raise ValueError(f"No session JSON files found under {root}")
+        return paths[0]
     return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path),
              "sidecars": {p.relative_to(root).as_posix(): file_hash(p) for p in sidecars(path)}}
             for path in paths]
@@ -289,6 +293,7 @@ def _snapshot_file(root, relative, sha256, run):
 def prepare(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
     # AP: inputs is a list of dictionaries with the path to session data.
+    # TODO: In the case that inventory() finds NOR data, a single path object is returned.
     inputs = inventory(root)
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
                 "inputs": inputs, "code": code_fingerprint(), "environment": environment()}

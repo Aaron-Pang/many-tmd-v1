@@ -19,7 +19,7 @@ from .tracking import NullTracking, Tracking
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Sydney-only Docker/MLflow transport-mode study")
     parser.add_argument("command", choices=("prepare", "evaluate", "report", "all"))
-    parser.add_argument("--input", type=Path, help="Downloaded Sydney sessions (prepare/all)")
+    parser.add_argument("--input", type=Path, help="Downloaded Sydney or NOR sessions (prepare/all)")
     parser.add_argument("--config", type=Path, help="Experiment JSON; defaults to project experiment.json on prepare/all")
     parser.add_argument("--run-id", help="Existing ID to resume; default UTC start plus 8 hex digits")
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
