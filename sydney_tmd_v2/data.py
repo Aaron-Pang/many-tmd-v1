@@ -17,11 +17,17 @@ from .core import (FEATURES, PROTOCOL, RATES, SENSORS, atomic_write,
                    verify_prepared, write_json)
 
 # Recursively find all the files with extension .json or .json.gz within root directory that are not metadata files.
-def discover(root):
+def discover_sydney(root):
     return sorted(p for p in root.rglob("*") if p.is_file()
                   and (p.name.endswith(".json") or p.name.endswith(".json.gz"))
                   and not p.name.endswith(".metadata.json")
                   and not any(part.startswith(".") for part in p.relative_to(root).parts))
+
+def discover_nor(root):
+    matches = sorted(root.rglob("nor_tmd.csv"))
+    if len(matches) > 1:
+        raise ValueError("Expected only 1 NOR-TMD file")
+    return matches
 
 # AP: I believe this function returns a list of metadata files associated with a session (checking for different formats).
 def sidecars(path):
@@ -131,7 +137,7 @@ def extract(frame, seconds, feature_names=FEATURES):
 
 
 def inventory(root):
-    paths = discover(root)
+    paths = discover_sydney(root)
     if not paths:
         raise ValueError(f"No session JSON files found under {root}")
     return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path),
@@ -298,6 +304,9 @@ def prepare(root, run, config, threads, log):
     write_json(run / "inputs.json", inputs)
     records, feature_tables, seen = [], {}, set()
     windows = config["windows_seconds"]
+    # AP: Loads every session in the list of input files. Since NOR is a single file, I'll need to break it up and run it for each segment instead.
+    # AP: I might be able to do with, but with the parquet files generated from NOR-TMD.
+    
     for i, item in enumerate(inputs, 1):
         log.task("ingest and extract", current_session=item["path"])
         path = root / item["path"]
