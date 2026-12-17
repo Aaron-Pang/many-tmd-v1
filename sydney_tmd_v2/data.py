@@ -77,6 +77,7 @@ def load_session(path, labels, minimum_seconds):
         raise ValueError("Session samples lack ts")
 
     # AP: Reformat and preprocess data.
+    # AP: Modify this for downsampling?
     frame = frame.reindex(columns=["ts", *[c for cols in SENSORS.values() for c in cols]])
     frame = frame.apply(pd.to_numeric, errors="coerce").replace([np.inf, -np.inf], np.nan)
     frame = frame.dropna(subset=["ts"])
