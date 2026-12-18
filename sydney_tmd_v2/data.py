@@ -54,6 +54,8 @@ def load_session(path, labels, minimum_seconds):
 
     info = {**payload, **metadata}
     country = info.get("collection_country_code")
+
+    # AP: Will need to create a record for NOR
     record = {"session_id": str(info.get("session_id") or path.name.removesuffix(".gz").removesuffix(".json")),
               "participant_id": info.get("participant_id"), "country": country,
               "vehicle_type": str(payload.get("vehicle_type") or metadata.get("vehicle_type") or "").lower()}
