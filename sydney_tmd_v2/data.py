@@ -26,9 +26,12 @@ def discover_sydney(root):
 def discover_nor(root):
     # Check for preexisting parquet files here. Also check hashes!
     parents = [p.parent for p in Path(root).rglob("_SUCCESS")]
-    print("Hello")
     if(len(parents) > 1):
         raise ValueError("Multiple NOR-TMD Parquet folders found.")
+    elif (len(parents) == 1):
+        return sorted(p for p in root.rglob("*") if p.is_file()
+                      and not p.name.startswith("_SUCCESS")
+                      and not p.name.startswith("manifest.json"))
     
     matches = sorted(root.rglob("nor_tmd.csv"))
     if len(matches) > 1:
@@ -113,6 +116,14 @@ def load_session(path, labels, minimum_seconds):
     record["label"] = labels[record["vehicle_type"]]
     return record, frame, None
 
+def nor_to_sydney_frame(events):
+    axes = [c for columns in SENSORS.values() for c in columns]
+    return (
+        events.rename(columns={"timestamp_ms": "ts"})
+        .reindex(columns=["ts", *axes])
+        .sort_values("ts", kind="stable")
+        .reset_index(drop=True)
+    )
 
 def extract(frame, seconds, feature_names=FEATURES):
     """Preserve reference boundaries, gap checks, feature ordering and float32 storage."""
@@ -145,18 +156,15 @@ def extract(frame, seconds, feature_names=FEATURES):
 
 
 def inventory(root):
-    print("Entering inventory")
     # Check for Sydney first, then NOR
     paths = discover_sydney(root)
     if not paths:
-        print("Looking for NOR")
         paths = discover_nor(root)
         if not paths:
             raise ValueError(f"No session JSON files found under {root}")
         # AP: Here should probably convert NOR data into parquet files, then return list of directories to keep consistency
         # AP: return additonal dataset label for identification?
-        
-        return paths[0], "NOR"
+        return paths "NOR"
     return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path),
              "sidecars": {p.relative_to(root).as_posix(): file_hash(p) for p in sidecars(path)}}
             for path in paths], "Sydney"
@@ -328,7 +336,11 @@ def prepare(root, run, config, threads, log):
     for i, item in enumerate(inputs, 1):
         log.task("ingest and extract", current_session=item["path"])
         path = root / item["path"]
-        record, frame, reason = load_session(path, config["labels"], max(windows))
+        if(dataset == "Sydney"):
+            record, frame, reason = load_session(path, config["labels"], max(windows))
+        elif(dataset == "NOR"):
+            # TODO: Come back here next time you work on this
+            record, frame, reason = load_nor()
         record.update(path=item["path"], exclusion=reason)
         if record["session_id"] in seen:
             raise ValueError(f"Duplicate session ID: {record['session_id']}")
