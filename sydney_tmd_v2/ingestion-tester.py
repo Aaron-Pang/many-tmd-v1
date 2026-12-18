@@ -12,19 +12,6 @@ real_output_dir = Path("/media/sf_NOR_Data/all-tmd-v2-work/a14ff550673dcb4dca681
 nor_root = Path("/media/sf_NOR_Data/nor-tmd-data")
 sydney_root = Path("/media/sf_NOR_Data/downloaded_sessions")
 
-#ingest_nor_tmd(input_dir=nor_root, labels={"bus": 0, "car": 1, "train": 2}, output_dir=Path("/home/kali/Documents/parquet-test"))
-
-dataset = ds.dataset(
-    output_dir,
-    format="parquet",
-    ignore_prefixes=["manifest.", "_SUCCESS"],
-)
-session_ids = set()
-for batch in dataset.scanner(columns=["session_id"], batch_size=65_536).to_batches():
-    session_ids.update(value for value in batch.column(0).to_pylist() if value is not None)
-for session_id in sorted(session_ids):
-    print(repr(session_id))
-'''
 def to_sydney_frame(events):
     axes = [c for columns in SENSORS.values() for c in columns]
     return (
@@ -34,6 +21,37 @@ def to_sydney_frame(events):
         .reset_index(drop=True)
     )
 
+#ingest_nor_tmd(input_dir=nor_root, labels={"bus": 0, "car": 1, "train": 2}, output_dir=Path("/home/kali/Documents/parquet-test"))
+
+dataset = ds.dataset(
+    real_output_dir,
+    format="parquet",
+    ignore_prefixes=["manifest.", "_SUCCESS"],
+)
+
+'''
+session_ids = set()
+for batch in dataset.scanner(columns=["session_id"], batch_size=50_000).to_batches():
+    session_ids.update(value for value in batch.column(0).to_pylist() if value is not None)
+'''
+
+session_ids = ["21a6a305-1c95-4159-bcff-2d3e61cb66dd#11#1"]
+    
+for session in session_ids:
+    print(f"Reading session {session}...")
+    table = dataset.to_table(
+        filter=ds.field("session_id") == session
+    )
+    events = table.to_pandas()
+    print(events["timestamp_ms"])
+    frame = to_sydney_frame(events)
+    print(frame)
+    print(frame["ts"].max() - frame["ts"].min())
+    features, generated = extract(frame, seconds=100)
+    print(f"Accepted {len(features)} of {generated} windows")
+
+
+'''
 frame = to_sydney_frame(events)
 features, generated = extract(frame, seconds=100)
 print(f"Accepted {len(features)} of {generated} windows")
