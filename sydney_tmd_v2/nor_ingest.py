@@ -108,11 +108,9 @@ def ingest_nor_tmd(
                 rows += len(frame)
                 parts += 1
                 progress(
-                    "NOR-TMD ingest progress: rows=%s, parts=%s",
-                    f"{rows:,}",
-                    f"{parts:,}",
+                    f"NOR-TMD ingest progress: rows={rows}" + str(rows) + ", parts=" + str(parts)
                 )
-            progress("NOR-TMD ingest file %s/%s: %s", file_index, len(files), path)
+            progress(f"NOR-TMD ingest file{file_index}/{len(files)}: {path}")
 
         if parts == 0:
             raise ValueError("NOR-TMD ingestion produced no rows for configured labels")
@@ -134,12 +132,7 @@ def ingest_nor_tmd(
         )
         (temp_dir / "_SUCCESS").write_text("", encoding="utf-8")
         temp_dir.replace(output_dir)
-        progress(
-            "NOR-TMD ingest complete: rows=%s, parts=%s, output=%s",
-            f"{rows:,}",
-            f"{parts:,}",
-            output_dir,
-        )
+        progress("NOR-TMD ingest complete")
         return output_dir
     finally:
         if temp_dir.exists():
@@ -205,7 +198,7 @@ def normalize_nor_frame(
         vehicle_type=vehicle,
         label=vehicle.map(labels),
         phone_position=raw["deviceLocation"].astype("string").str.lower(),
-        timestamp_ms=raw["timestamp"].astype("int64") // 1_000_000,
+        timestamp_ms=raw["timestamp"].astype("int64") // 1_000,
     )
     _assign_sensor_columns(out, raw)
     return _coerce_event_frame(out)

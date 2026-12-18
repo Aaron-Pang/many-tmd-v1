@@ -24,6 +24,12 @@ def discover_sydney(root):
                   and not any(part.startswith(".") for part in p.relative_to(root).parts))
 
 def discover_nor(root):
+    # Check for preexisting parquet files here. Also check hashes!
+    parents = [p.parent for p in Path(root).rglob("_SUCCESS")]
+    print("Hello")
+    if(len(parents) > 1):
+        raise ValueError("Multiple NOR-TMD Parquet folders found.")
+    
     matches = sorted(root.rglob("nor_tmd.csv"))
     if len(matches) > 1:
         raise ValueError("Expected only 1 NOR-TMD file")
@@ -54,6 +60,8 @@ def load_session(path, labels, minimum_seconds):
 
     info = {**payload, **metadata}
     country = info.get("collection_country_code")
+
+    # AP: Will need to create a record for NOR
     record = {"session_id": str(info.get("session_id") or path.name.removesuffix(".gz").removesuffix(".json")),
               "participant_id": info.get("participant_id"), "country": country,
               "vehicle_type": str(payload.get("vehicle_type") or metadata.get("vehicle_type") or "").lower()}
@@ -137,9 +145,11 @@ def extract(frame, seconds, feature_names=FEATURES):
 
 
 def inventory(root):
+    print("Entering inventory")
     # Check for Sydney first, then NOR
     paths = discover_sydney(root)
     if not paths:
+        print("Looking for NOR")
         paths = discover_nor(root)
         if not paths:
             raise ValueError(f"No session JSON files found under {root}")
