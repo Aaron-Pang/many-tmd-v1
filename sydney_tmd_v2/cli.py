@@ -11,7 +11,7 @@ import sys
 
 from .config import load_config
 from .core import read_json, run_lock
-from .data import prepare
+from .data import prepare_nor
 from .progress import Attempt
 from .tracking import NullTracking, Tracking
 
@@ -52,7 +52,7 @@ def main(argv=None):
             if args.command in ("prepare", "all"):
                 config = load_config(args.config or Path("experiment.json"))
                 with attempt.stage("preparation") as log:
-                    prepare(args.input, run, config, args.threads or 1, log)
+                    prepare_nor(args.input, run, config, args.threads or 1, log)
                     logged.params({"evaluation_strategy": config["evaluation_strategy"],
                                    "selection_metric": config["selection_metric"],
                                    "windows_seconds": config["windows_seconds"],
