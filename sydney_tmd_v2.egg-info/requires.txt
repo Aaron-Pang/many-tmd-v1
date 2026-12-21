@@ -1,0 +1,8 @@
+numpy>=2
+pandas>=2.2
+scikit-learn>=1.6
+xgboost>=3
+optuna>=4
+matplotlib>=3.9
+pyarrow>=18
+mlflow<4,>=3.15

@@ -1,0 +1,2 @@
+[console_scripts]
+sydney-tmd-v2 = sydney_tmd_v2.cli:main

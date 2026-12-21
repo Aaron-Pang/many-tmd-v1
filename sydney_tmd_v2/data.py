@@ -52,32 +52,32 @@ def sidecars(path):
 def load_nor(events, labels, minimum_seconds):
     # Convert this Parquet file into a DataFrame
     # NOR does not have external metadata, so skip checks between data and metadata
-    if(is_unique(events["session_id"] and is_unique(events["participant_id"]) and is_unique(events["vehicle_type"]))):
-        session_id = events["session_id"].iloc[0]
-        participant_id = events["participant_id"].iloc[0]
-        vehicle_type = events["vehicle_type"].iloc[0]
-    else:
+    if not all(is_unique(events[column]) for column in
+               ("session_id", "participant_id", "vehicle_type")):
         raise ValueError("Session has inconsistent metadata")
-    
+
+    session_id = events["session_id"].iloc[0]
+    participant_id = events["participant_id"].iloc[0]
+    vehicle_type = events["vehicle_type"].iloc[0]
     record = {"session_id": session_id,
               "participant_id": participant_id,
-              "vehicle_type" : vehicle_type}
+              "vehicle_type": vehicle_type}
 
     if record["vehicle_type"] not in labels:
         return record, None, "unsupported_class"
     if not isinstance(record["participant_id"], str) or not record["participant_id"].strip():
         return record, None, "missing_participant"
-    if "ts" not in frame:
-        raise ValueError("Session smaple lack ts")
 
+    if "timestamp_ms" not in events:
+        raise ValueError("Session samples lack timestamp_ms")
     frame = nor_to_sydney_frame(events)
-
     frame = frame.sort_values("ts", kind="stable").reset_index(drop=True)
 
     if frame.empty:
         return record, None, "no_usable_samples"
+    record["duration_seconds"] = float((frame["ts"].max() - frame["ts"].min()) / 1000)
     if record["duration_seconds"] < minimum_seconds:
-        return record, None, "duration_below_maxiumum_window"
+        return record, None, "duration_below_maximum_window"
     record["label"] = labels[record["vehicle_type"]]
     return record, frame, None
 
@@ -348,6 +348,19 @@ def _snapshot_file(root, relative, sha256, run):
             raise ValueError(f"Source changed while copying snapshot: {source}")
     return destination.relative_to(run).as_posix()
 
+def _snapshot_file_nor(root, relative, sha256, run):
+    source = root / relative
+    suffix = "".join(source.suffixes)
+    destination = run / "snapshot" / "sha256" / f"{sha256}{suffix}"
+    if destination.exists():
+        if file_hash(destination) != sha256:
+            raise ValueError(f"Corrupt snapshot file: {destination}")
+    else:
+        atomic_write(destination, lambda temp: shutil.copyfile(source, temp))
+        if file_hash(destination) != sha256:
+            raise ValueError(f"Source changed while copying snapshot: {source}")
+    return destination.relative_to(run).as_posix()
+
 
 def prepare_sydney(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
@@ -458,13 +471,13 @@ def prepare_nor(root, run, config, threads, log):
     for batch in dataset.scanner(columns=["session_id"], batch_size=50_000).to_batches():
         session_ids.update(value for value in batch.column(0).to_pylist() if value is not None)
 
-    for i, session in session_ids:
+    for i, session in enumerate(session_ids, 1):
         print(f"Reading session {session}...")
         table = dataset.to_table(
             filter=ds.field("session_id") == session
         )
         events = table.to_pandas()
-        record, frame, reason = load_nor(events) #TODO
+        record, frame, reason = load_nor(events, config["labels"], max(windows)) #TODO
         record.update(path=session, exclusion=reason) # Suspicious of path here
         if record["session_id"] in seen:
             raise ValueError(f"Duplicate session ID: {record['session_id']}")
@@ -491,7 +504,7 @@ def prepare_nor(root, run, config, threads, log):
             record["exclusion"] = "participant_below_minimum_windows"
     cohort = [r for r in records if not r["exclusion"]]
     if not cohort:
-        raise ValueError("No eligible Sydney sessions remain after quality and participant filters")
+        raise ValueError("No eligible NOR sessions remain after quality and participant filters")
     coverage = {person: {name: sum(r["participant_id"] == person and r["label"] == code for r in cohort)
                          for name, code in config["labels"].items()}
                 for person in sorted({r["participant_id"] for r in cohort})}
@@ -507,7 +520,7 @@ def prepare_nor(root, run, config, threads, log):
         files = {item["path"]: item["sha256"], **item["sidecars"]}
         snapshot.append({"session_id": record["session_id"], "participant_id": record["participant_id"],
                          "files": [{"original": relative, "sha256": sha,
-                                    "snapshot": _snapshot_file(root, relative, sha, run)}
+                                    "snapshot": _snapshot_file_nor(root, relative, sha, run)}
                                    for relative, sha in files.items()]})
     write_json(run / "snapshot.json", snapshot)
     for w in windows:

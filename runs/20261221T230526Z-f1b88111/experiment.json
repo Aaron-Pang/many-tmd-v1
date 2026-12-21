@@ -1,0 +1,46 @@
+{
+  "bootstrap_iterations": 5000,
+  "cv_fold_count": 3,
+  "evaluation_strategy": "participant_lopo",
+  "feature_names": [
+    "accelerometer#mean",
+    "accelerometer#standard_deviation",
+    "accelerometer#range",
+    "accelerometer#minimum",
+    "gyroscope#mean",
+    "gyroscope#standard_deviation",
+    "gyroscope#range",
+    "gyroscope#minimum",
+    "magnetometer#standard_deviation",
+    "magnetometer#range",
+    "magnetometer#minimum"
+  ],
+  "individual_transport_training_ratios": {
+    "bus": 1.0,
+    "car": 1.0,
+    "train": 1.0
+  },
+  "labels": {
+    "bus": 0,
+    "car": 1,
+    "train": 2
+  },
+  "manual_participant_group": null,
+  "minimum_window_count_per_participant": 10,
+  "model_families": [
+    "xgboost"
+  ],
+  "optuna_trials": 100,
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "selection_metric": "macro_f1",
+  "session_train_test_split_ratio": null,
+  "windows_seconds": [
+    100,
+    120,
+    140
+  ]
+}

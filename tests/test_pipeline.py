@@ -3,13 +3,14 @@ import shutil
 from contextlib import contextmanager
 
 import numpy as np
+import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
 from sydney_tmd_v2.cli import main
 from sydney_tmd_v2.config import validate_config
-from sydney_tmd_v2.core import read_json
-from sydney_tmd_v2.data import make_splits
+from sydney_tmd_v2.core import SENSORS, file_hash, read_json
+from sydney_tmd_v2.data import _snapshot_file_nor, load_nor, make_splits
 from sydney_tmd_v2.reporting import confusion_chart, confusion_chart_names, report
 from sydney_tmd_v2.training import model
 
@@ -42,6 +43,40 @@ def test_session_split_keeps_sessions_together_and_samples_per_seed():
     assert all(set(inner["train_sessions"]).isdisjoint(inner["validation_sessions"])
                for inner in fold["inner"])
     assert splits == make_splits(cohort, config)
+
+
+def test_load_nor_validates_session_metadata_and_duration():
+    events = pd.DataFrame({
+        "session_id": ["session-1", "session-1"],
+        "participant_id": ["participant-1", "participant-1"],
+        "vehicle_type": ["bus", "bus"],
+        "timestamp_ms": [1000, 2000],
+        **{column: [0.0, 1.0] for columns in SENSORS.values() for column in columns},
+    })
+
+    record, frame, reason = load_nor(events, {"bus": 0}, 1)
+
+    assert reason is None
+    assert record["label"] == 0
+    assert record["duration_seconds"] == 1
+    assert frame["ts"].tolist() == [1000, 2000]
+
+    events.loc[1, "participant_id"] = "another-participant"
+    with pytest.raises(ValueError, match="inconsistent metadata"):
+        load_nor(events, {"bus": 0}, 1)
+
+
+def test_nor_snapshot_preserves_parquet_extension(tmp_path):
+    source = tmp_path / "input"
+    source.mkdir()
+    parquet_file = source / "part-000.parquet"
+    parquet_file.write_bytes(b"parquet contents")
+    run = tmp_path / "run"
+
+    snapshot = _snapshot_file_nor(source, parquet_file.name, file_hash(parquet_file), run)
+
+    assert snapshot.endswith(".parquet")
+    assert (run / snapshot).read_bytes() == parquet_file.read_bytes()
 
 
 def test_both_model_families_accept_binary_labels():
