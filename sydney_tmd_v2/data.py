@@ -17,6 +17,10 @@ from .core import (FEATURES, PROTOCOL, RATES, SENSORS, atomic_write,
                    code_fingerprint, digest, environment, file_hash, read_json,
                    verify_prepared, write_json)
 
+def is_unique(s):
+    a = s.to_numpy()
+    return (a[0] == a).all()
+
 # Recursively find all the files with extension .json or .json.gz within root directory that are not metadata files.
 def discover_sydney(root):
     return sorted(p for p in root.rglob("*") if p.is_file()
@@ -34,8 +38,6 @@ def discover_nor(root):
         return sorted(p for p in root.rglob("*") if p.is_file()
                       and not p.name.startswith("_SUCCESS")
                       and not p.name.startswith("manifest.json"))
-
-    
     
     matches = sorted(root.rglob("nor_tmd.csv"))
     if len(matches) > 1:
@@ -47,11 +49,37 @@ def sidecars(path):
     return [p for p in (path.with_suffix(f"{path.suffix}.metadata.json"),
                        path.with_suffix(".metadata.json")) if p.exists()]
 
-def load_nor(path, labels, minimum_seconds):
+def load_nor(events, labels, minimum_seconds):
     # Convert this Parquet file into a DataFrame
     # NOR does not have external metadata, so skip checks between data and metadata
+    if(is_unique(events["session_id"] and is_unique(events["participant_id"]) and is_unique(events["vehicle_type"]))):
+        session_id = events["session_id"].iloc[0]
+        participant_id = events["participant_id"].iloc[0]
+        vehicle_type = events["vehicle_type"].iloc[0]
+    else:
+        raise ValueError("Session has inconsistent metadata")
+    
+    record = {"session_id": session_id,
+              "participant_id": participant_id,
+              "vehicle_type" : vehicle_type}
 
-    pass
+    if record["vehicle_type"] not in labels:
+        return record, None, "unsupported_class"
+    if not isinstance(record["participant_id"], str) or not record["participant_id"].strip():
+        return record, None, "missing_participant"
+    if "ts" not in frame:
+        raise ValueError("Session smaple lack ts")
+
+    frame = nor_to_sydney_frame(events)
+
+    frame = frame.sort_values("ts", kind="stable").reset_index(drop=True)
+
+    if frame.empty:
+        return record, None, "no_usable_samples"
+    if record["duration_seconds"] < minimum_seconds:
+        return record, None, "duration_below_maxiumum_window"
+    record["label"] = labels[record["vehicle_type"]]
+    return record, frame, None
 
 # AP: I may need to create a new version of this function that can handle the different format of other datasets.
 def load_session(path, labels, minimum_seconds):
@@ -129,6 +157,7 @@ def load_session(path, labels, minimum_seconds):
 
 def nor_to_sydney_frame(events):
     axes = [c for columns in SENSORS.values() for c in columns]
+    participant_id = events["participant_id"]
     return (
         events.rename(columns={"timestamp_ms": "ts"})
         .reindex(columns=["ts", *axes])
@@ -435,8 +464,7 @@ def prepare_nor(root, run, config, threads, log):
             filter=ds.field("session_id") == session
         )
         events = table.to_pandas()
-        frame = nor_to_sydney_frame(events)
-        record, frame, reason = load_nor(frame) #TODO
+        record, frame, reason = load_nor(events) #TODO
         record.update(path=session, exclusion=reason) # Suspicious of path here
         if record["session_id"] in seen:
             raise ValueError(f"Duplicate session ID: {record['session_id']}")
@@ -450,7 +478,7 @@ def prepare_nor(root, run, config, threads, log):
                 feature_tables[record["session_id"]] = extracted
         records.append(record)
         log.event("Parquet file scanned", completed=i, total=len(inputs), exclusion=record["exclusion"])
-        
+
     initial = [r for r in records if not r["exclusion"]]
     totals = defaultdict(Counter)
     for record in initial:
