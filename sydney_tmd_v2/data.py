@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.dataset as ds
 from sklearn.model_selection import KFold, StratifiedKFold
 
 from .core import (FEATURES, PROTOCOL, RATES, SENSORS, atomic_write,
@@ -24,14 +25,17 @@ def discover_sydney(root):
                   and not any(part.startswith(".") for part in p.relative_to(root).parts))
 
 def discover_nor(root):
-    # Check for preexisting parquet files here. Also check hashes!
+    # Check for preexisting parquet files here. TODO: Also check hashes!
     parents = [p.parent for p in Path(root).rglob("_SUCCESS")]
     if(len(parents) > 1):
+        # Add check for raw CSV file
         raise ValueError("Multiple NOR-TMD Parquet folders found.")
     elif (len(parents) == 1):
         return sorted(p for p in root.rglob("*") if p.is_file()
                       and not p.name.startswith("_SUCCESS")
                       and not p.name.startswith("manifest.json"))
+
+    
     
     matches = sorted(root.rglob("nor_tmd.csv"))
     if len(matches) > 1:
@@ -42,6 +46,12 @@ def discover_nor(root):
 def sidecars(path):
     return [p for p in (path.with_suffix(f"{path.suffix}.metadata.json"),
                        path.with_suffix(".metadata.json")) if p.exists()]
+
+def load_nor(path, labels, minimum_seconds):
+    # Convert this Parquet file into a DataFrame
+    # NOR does not have external metadata, so skip checks between data and metadata
+
+    pass
 
 # AP: I may need to create a new version of this function that can handle the different format of other datasets.
 def load_session(path, labels, minimum_seconds):
@@ -61,6 +71,7 @@ def load_session(path, labels, minimum_seconds):
         if a is not None and b is not None and a != b:
             raise ValueError(f"Conflicting {field} in payload and sidecar")
 
+    # Combine payload and metadata information into a single dictionary
     info = {**payload, **metadata}
     country = info.get("collection_country_code")
 
@@ -154,21 +165,19 @@ def extract(frame, seconds, feature_names=FEATURES):
     return (pd.DataFrame(rows, columns=["window_start_ms", "window_end_ms", *FEATURES])
             [["window_start_ms", "window_end_ms", *feature_names]], generated)
 
-
-def inventory(root):
-    # Check for Sydney first, then NOR
+def inventory_sydney(root):
     paths = discover_sydney(root)
     if not paths:
-        paths = discover_nor(root)
-        if not paths:
-            raise ValueError(f"No session JSON files found under {root}")
-        # AP: Here should probably convert NOR data into parquet files, then return list of directories to keep consistency
-        # AP: return additonal dataset label for identification?
-        return paths "NOR"
+        raise ValueError(f"No session JSON files found under {root}")
     return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path),
              "sidecars": {p.relative_to(root).as_posix(): file_hash(p) for p in sidecars(path)}}
-            for path in paths], "Sydney"
+            for path in paths]
 
+def inventory_nor(root):
+    paths = discover_nor(root)
+    if not paths:
+        raise ValueError(f"No parquet files found under {root}")
+    return [{"path": path.relative_to(root).as_posix(), "sha256": file_hash(path), "sidecars": None} for path in paths]
 
 def _seed(seed, *parts):
     return int(digest([seed, *parts])[:16], 16)
@@ -311,11 +320,9 @@ def _snapshot_file(root, relative, sha256, run):
     return destination.relative_to(run).as_posix()
 
 
-def prepare(root, run, config, threads, log):
+def prepare_sydney(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
-    # AP: inputs is a list of dictionaries with the path to session data.
-    inputs, dataset = inventory(root)
-    
+    inputs = inventory_sydney(root)
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
                 "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
     identity_path = run / "identity.json"
@@ -330,17 +337,10 @@ def prepare(root, run, config, threads, log):
     write_json(run / "inputs.json", inputs)
     records, feature_tables, seen = [], {}, set()
     windows = config["windows_seconds"]
-    # AP: Loads every session in the list of input files. Since NOR is a single file, I'll need to break it up and run it for each segment instead.
-    # AP: I might be able to do with, but with the parquet files generated from NOR-TMD.
-    
     for i, item in enumerate(inputs, 1):
         log.task("ingest and extract", current_session=item["path"])
         path = root / item["path"]
-        if(dataset == "Sydney"):
-            record, frame, reason = load_session(path, config["labels"], max(windows))
-        elif(dataset == "NOR"):
-            # TODO: Come back here next time you work on this
-            record, frame, reason = load_nor()
+        record, frame, reason = load_session(path, config["labels"], max(windows))
         record.update(path=item["path"], exclusion=reason)
         if record["session_id"] in seen:
             raise ValueError(f"Duplicate session ID: {record['session_id']}")
@@ -354,6 +354,103 @@ def prepare(root, run, config, threads, log):
                 feature_tables[record["session_id"]] = extracted
         records.append(record)
         log.event("session scanned", completed=i, total=len(inputs), exclusion=record["exclusion"])
+    initial = [r for r in records if not r["exclusion"]]
+    totals = defaultdict(Counter)
+    for record in initial:
+        totals[record["participant_id"]].update(record["window_counts"])
+    minimum = config["minimum_window_count_per_participant"]
+    excluded_people = {person for person, counts in totals.items()
+                       if any(counts[str(w)] < minimum for w in windows)}
+    for record in initial:
+        if record["participant_id"] in excluded_people:
+            record["exclusion"] = "participant_below_minimum_windows"
+    cohort = [r for r in records if not r["exclusion"]]
+    if not cohort:
+        raise ValueError("No eligible Sydney sessions remain after quality and participant filters")
+    coverage = {person: {name: sum(r["participant_id"] == person and r["label"] == code for r in cohort)
+                         for name, code in config["labels"].items()}
+                for person in sorted({r["participant_id"] for r in cohort})}
+    write_json(run / "cohort.json", {"sessions": cohort,
+               "exclusions": [r for r in records if r["exclusion"]],
+               "participant_class_coverage": coverage,
+               "class_counts": dict(Counter(r["vehicle_type"] for r in cohort))})
+    splits = make_splits(cohort, config)
+    write_json(run / "splits.json", splits)
+    snapshot = []
+    for record in cohort:
+        item = next(x for x in inputs if x["path"] == record["path"])
+        files = {item["path"]: item["sha256"], **item["sidecars"]}
+        snapshot.append({"session_id": record["session_id"], "participant_id": record["participant_id"],
+                         "files": [{"original": relative, "sha256": sha,
+                                    "snapshot": _snapshot_file(root, relative, sha, run)}
+                                   for relative, sha in files.items()]})
+    write_json(run / "snapshot.json", snapshot)
+    for w in windows:
+        frames = []
+        for record in cohort:
+            frame = feature_tables[record["session_id"]][w].copy()
+            frame["session_id"] = record["session_id"]
+            frame["participant_id"] = record["participant_id"]
+            frame["label"] = record["label"]
+            frames.append(frame)
+        atomic_write(run / f"features-{w}.parquet", lambda p: pd.concat(frames, ignore_index=True).to_parquet(p, index=False))
+    names = ["experiment.json", "inputs.json", "cohort.json", "splits.json", "snapshot.json",
+             *[f"features-{w}.parquet" for w in windows],
+             *[file["snapshot"] for item in snapshot for file in item["files"]]]
+    write_json(run / "prepared.json", {"identity": digest(identity),
+                                      "files": {name: file_hash(run / name) for name in sorted(set(names))}})
+    log.event("preparation complete", participants=len(coverage), sessions=len(cohort), output=str(run))
+
+def prepare_nor(root, run, config, threads, log):
+    root, run = Path(root).resolve(), Path(run).resolve()
+    inputs = inventory_nor(root) # Inputs is the list of parquet files
+    identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
+                "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
+    identity_path = run / "identity.json"
+    if identity_path.exists() and read_json(identity_path) != identity:
+        raise ValueError("Input, config, code, or dependencies changed; use a new run ID")
+    if (run / "prepared.json").exists():
+        verify_prepared(run)
+        log.event("prepared snapshot cache hit", output=str(run))
+        return
+    write_json(identity_path, identity)
+    write_json(run / "experiment.json", config)
+    write_json(run / "inputs.json", inputs)
+    records, feature_tables, seen = [], {}, set()
+    windows = config["windows_seconds"]
+
+    dataset = ds.dataset(
+        root,
+        format="parquet",
+        ignore_prefixes=["manifest.", "_SUCCESS"],
+    )
+
+    session_ids = set()
+    for batch in dataset.scanner(columns=["session_id"], batch_size=50_000).to_batches():
+        session_ids.update(value for value in batch.column(0).to_pylist() if value is not None)
+
+    for i, session in session_ids:
+        print(f"Reading session {session}...")
+        table = dataset.to_table(
+            filter=ds.field("session_id") == session
+        )
+        events = table.to_pandas()
+        frame = nor_to_sydney_frame(events)
+        record, frame, reason = load_nor(frame) #TODO
+        record.update(path=session, exclusion=reason) # Suspicious of path here
+        if record["session_id"] in seen:
+            raise ValueError(f"Duplicate session ID: {record['session_id']}")
+        seen.add(record["session_id"])
+        if frame is not None:
+            extracted = {w: extract(frame, w, config["feature_names"])[0] for w in windows}
+            record["window_counts"] = {str(w): len(extracted[w]) for w in windows}
+            if not all(record["window_counts"].values()):
+                record["exclusion"] = "no_valid_window_at_every_size"
+            else:
+                feature_tables[record["session_id"]] = extracted
+        records.append(record)
+        log.event("Parquet file scanned", completed=i, total=len(inputs), exclusion=record["exclusion"])
+        
     initial = [r for r in records if not r["exclusion"]]
     totals = defaultdict(Counter)
     for record in initial:

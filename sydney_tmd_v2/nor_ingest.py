@@ -93,6 +93,7 @@ def ingest_nor_tmd(
     try:
         rows = 0
         parts = 0
+        # Should I consider changing this so that one parquet file = one session?
         for file_index, path in enumerate(files, start=1):
             for chunk in pd.read_csv(
                 path,
