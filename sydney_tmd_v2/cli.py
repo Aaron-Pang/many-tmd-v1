@@ -11,9 +11,11 @@ import sys
 
 from .config import load_config
 from .core import read_json, run_lock
-from .data import prepare_nor
+from .data import prepare_nor, prepare_sydney
 from .progress import Attempt
 from .tracking import NullTracking, Tracking
+
+DATASETS = ["sydney", "nor"]
 
 
 def main(argv=None):
@@ -28,6 +30,7 @@ def main(argv=None):
     parser.add_argument("--tracking-uri", default=os.getenv("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000"))
     parser.add_argument("--experiment", default="Sydney TMD V2")
     parser.add_argument("--no-mlflow", action="store_true", help="Local test execution only")
+    parser.add_argument("--dataset", type=str, default="sydney")
     args = parser.parse_args(argv)
     if args.command in ("prepare", "all") and args.input is None:
         parser.error("--input is required for prepare/all")
@@ -36,6 +39,9 @@ def main(argv=None):
     name = args.run_id or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4)
     if not re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{8}", name):
         parser.error("Run ID must be a UTC timestamp followed by eight lowercase hex characters")
+    dataset = args.dataset
+    if(dataset not in DATASETS):
+        parser.error(f"Dataset must be one of {DATASETS}")
     run = args.runs_dir.resolve() / name
     if args.input:
         source = args.input.resolve()
@@ -52,7 +58,11 @@ def main(argv=None):
             if args.command in ("prepare", "all"):
                 config = load_config(args.config or Path("experiment.json"))
                 with attempt.stage("preparation") as log:
-                    prepare_nor(args.input, run, config, args.threads or 1, log)
+                    if (dataset == "nor") :
+                        prepare_nor(args.input, run, config, args.threads or 1, log)
+                    else:
+                        prepare_sydney(args.input, run, config, args.threads or 1, log)
+                        
                     logged.params({"evaluation_strategy": config["evaluation_strategy"],
                                    "selection_metric": config["selection_metric"],
                                    "windows_seconds": config["windows_seconds"],
