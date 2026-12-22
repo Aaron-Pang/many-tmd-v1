@@ -59,7 +59,7 @@ def bootstrap(rows, labels, draws, seed=42):
             for i, name in enumerate(("macro_f1", "balanced_accuracy"))}, samples
 
 
-def chart(summary, windows, path, intervals_enabled):
+def chart(summary, windows, path, intervals_enabled, dataset):
     fig, ax = plt.subplots(figsize=(8, 4))
     ordered = sorted(windows)
     means = [summary[str(w)]["mean"]["macro_f1"] for w in ordered]
@@ -71,7 +71,7 @@ def chart(summary, windows, path, intervals_enabled):
                         label="95% hierarchical interval")
     ax.set_xticks(ordered)
     ax.set(xlabel="Window (seconds)", ylabel="Held-out macro F1", ylim=(0, 1),
-           title="Sydney transport-mode window comparison")
+           title=f"{dataset} transport-mode window comparison") # Title is inaccurate for NOR
     ax.grid(alpha=.2)
     ax.legend()
     fig.tight_layout()
@@ -201,7 +201,7 @@ def report(run, log, tracking):
     for name, data in tables.items():
         atomic_write(directory / name, lambda p: pd.DataFrame(data).to_csv(p, index=False))
     chart(summary, config["windows_seconds"], directory / "macro-f1.png",
-          config["bootstrap_iterations"] is not None)
+          config["bootstrap_iterations"] is not None, identity["dataset"])
     write_json(directory / "study-summary.json", {"configuration": config,
                "results": summary, "run_name": run.name,
                "cohort": read_json(run / "cohort.json"),

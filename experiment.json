@@ -2,7 +2,7 @@
   "windows_seconds": [100, 120],
   "seeds": [42],
   "model_families": ["xgboost"],
-  "selection_metric": "balanced_accuracy",
+  "selection_metric": "macro_f1",
   "optuna_trials": 20,
   "bootstrap_iterations": null,
   "evaluation_strategy": "session_train_test_split",

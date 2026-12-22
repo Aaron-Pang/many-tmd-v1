@@ -366,7 +366,7 @@ def prepare_sydney(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
     inputs = inventory_sydney(root)
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
-                "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
+                "inputs": inputs, "code": code_fingerprint(), "environment": environment(), "dataset": "sydney"}
     identity_path = run / "identity.json"
     if identity_path.exists() and read_json(identity_path) != identity:
         raise ValueError("Input, config, code, or dependencies changed; use a new run ID")
@@ -447,7 +447,7 @@ def prepare_nor(root, run, config, threads, log):
     root, run = Path(root).resolve(), Path(run).resolve()
     inputs = inventory_nor(root) # Inputs is the list of parquet files
     identity = {"protocol": PROTOCOL, "configuration": config, "threads": threads,
-                "inputs": inputs, "code": code_fingerprint(), "environment": environment()}
+                "inputs": inputs, "code": code_fingerprint(), "environment": environment(), "dataset": "nor"}
     identity_path = run / "identity.json"
     if identity_path.exists() and read_json(identity_path) != identity:
         raise ValueError("Input, config, code, or dependencies changed; use a new run ID")
