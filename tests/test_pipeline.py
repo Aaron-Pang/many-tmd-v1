@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from sydney_tmd_v2.cli import main
 from sydney_tmd_v2.config import validate_config
 from sydney_tmd_v2.core import SENSORS, file_hash, read_json
-from sydney_tmd_v2.data import _snapshot_file_nor, load_nor, make_splits
+from sydney_tmd_v2.data import _snapshot_file_nor, load_nor, make_splits, prepare_nor
 from sydney_tmd_v2.reporting import confusion_chart, confusion_chart_names, report
 from sydney_tmd_v2.training import model
 
@@ -77,6 +77,52 @@ def test_nor_snapshot_preserves_parquet_extension(tmp_path):
 
     assert snapshot.endswith(".parquet")
     assert (run / snapshot).read_bytes() == parquet_file.read_bytes()
+
+
+def test_prepare_nor_snapshots_all_shards_for_each_session(tmp_path):
+    source = tmp_path / "input"
+    source.mkdir()
+    part = 0
+    for participant in ("a", "b", "c"):
+        for vehicle_type in ("bus", "car"):
+            for session_number in range(3):
+                session_id = f"{participant}-{vehicle_type}-{session_number}"
+                times = np.arange(401) * 20
+                amplitude = 1.0 if vehicle_type == "bus" else 5.0
+                events = pd.DataFrame({
+                    "session_id": session_id,
+                    "participant_id": participant,
+                    "vehicle_type": vehicle_type,
+                    "timestamp_ms": times,
+                    **{column: amplitude + np.sin(times / 300)
+                       for columns in SENSORS.values() for column in columns},
+                })
+                for rows in (events.iloc[:200], events.iloc[200:]):
+                    rows.to_parquet(source / f"part-{part:03}.parquet", index=False)
+                    part += 1
+    (source / "_SUCCESS").touch()
+
+    config = validate_config({
+        "windows_seconds": [4], "seeds": [7], "labels": {"bus": 0, "car": 1},
+        "evaluation_strategy": "session_train_test_split",
+        "session_train_test_split_ratio": 0.7,
+        "minimum_window_count_per_participant": 1, "cv_fold_count": 2,
+        "feature_names": ["accelerometer#mean"],
+    })
+
+    class SilentLog:
+        def event(self, *args, **kwargs):
+            pass
+
+    run = tmp_path / "run"
+    prepare_nor(source, run, config, 1, SilentLog())
+
+    snapshot = read_json(run / "snapshot.json")
+    assert len(snapshot) == 18
+    for session in snapshot:
+        assert len(session["files"]) == 2
+        assert all(file["snapshot"].endswith(".parquet") for file in session["files"])
+        assert all((run / file["snapshot"]).exists() for file in session["files"])
 
 
 def test_both_model_families_accept_binary_labels():

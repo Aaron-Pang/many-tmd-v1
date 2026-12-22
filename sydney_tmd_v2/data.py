@@ -467,10 +467,18 @@ def prepare_nor(root, run, config, threads, log):
         ignore_prefixes=["manifest.", "_SUCCESS"],
     )
 
-    session_ids = set()
-    for batch in dataset.scanner(columns=["session_id"], batch_size=50_000).to_batches():
-        session_ids.update(value for value in batch.column(0).to_pylist() if value is not None)
+    session_sources = defaultdict(set)
+    for fragment in dataset.get_fragments():
+        fragment_path = Path(fragment.path)
+        if not fragment_path.is_absolute():
+            fragment_path = root / fragment_path
+        relative_path = fragment_path.resolve().relative_to(root).as_posix()
+        for batch in fragment.scanner(columns=["session_id"], batch_size=50_000).to_batches():
+            for session_id in batch.column(0).to_pylist():
+                if session_id is not None:
+                    session_sources[session_id].add(relative_path)
 
+    session_ids = sorted(session_sources)
     for i, session in enumerate(session_ids, 1):
         print(f"Reading session {session}...")
         table = dataset.to_table(
@@ -478,7 +486,7 @@ def prepare_nor(root, run, config, threads, log):
         )
         events = table.to_pandas()
         record, frame, reason = load_nor(events, config["labels"], max(windows)) #TODO
-        record.update(path=session, exclusion=reason) # Suspicious of path here
+        record.update(source_paths=sorted(session_sources[session]), exclusion=reason)
         if record["session_id"] in seen:
             raise ValueError(f"Duplicate session ID: {record['session_id']}")
         seen.add(record["session_id"])
@@ -490,7 +498,7 @@ def prepare_nor(root, run, config, threads, log):
             else:
                 feature_tables[record["session_id"]] = extracted
         records.append(record)
-        log.event("Parquet file scanned", completed=i, total=len(inputs), exclusion=record["exclusion"])
+        log.event("Session scanned", completed=i, total=len(session_ids), exclusion=record["exclusion"])
 
     initial = [r for r in records if not r["exclusion"]]
     totals = defaultdict(Counter)
@@ -515,9 +523,9 @@ def prepare_nor(root, run, config, threads, log):
     splits = make_splits(cohort, config)
     write_json(run / "splits.json", splits)
     snapshot = []
+    input_hashes = {item["path"]: item["sha256"] for item in inputs}
     for record in cohort:
-        item = next(x for x in inputs if x["path"] == record["path"])
-        files = {item["path"]: item["sha256"], **item["sidecars"]}
+        files = {path: input_hashes[path] for path in record["source_paths"]}
         snapshot.append({"session_id": record["session_id"], "participant_id": record["participant_id"],
                          "files": [{"original": relative, "sha256": sha,
                                     "snapshot": _snapshot_file_nor(root, relative, sha, run)}

@@ -1,0 +1,19 @@
+{
+  "evaluation_sha256": "a0d87f1e4ffd1e4f1f3df66fd7f73d08757caac76edf1217cc37a960de31426b",
+  "files": {
+    "confusion-100-counts.png": "68010263a7281b4f68c94abfeff5c98bf7fdbfb809b18191b1bfe722e8c24d8e",
+    "confusion-100-normalized.png": "f3d531554a81947a380a36dabaf4f515257f1f99885c4f6aa31fcf7a38175035",
+    "confusion-120-counts.png": "0722815437c64dc706c65471ec5b9bda52db525448f8a9dc00d0e17d0c6fb1b6",
+    "confusion-120-normalized.png": "be1123954799f1e2b31a41a520473234071b1b34f9a2c3af35745ec59670f2e2",
+    "confusion-matrices.csv": "7b3cbae4c47afad528f8867a911959cebfadd25a5c5596293e9fbb1bc37bb036",
+    "confusion-selected-counts.png": "3c4d09d170bd4c7f26ad220ab45ad293c623091ce1582962c89572ac9081f65c",
+    "confusion-selected-normalized.png": "693317eb171eae25c5ccc766ec850db7581504ef574f8e87a43d4ba16ddaeda0",
+    "macro-f1.png": "2c63ade633b71bc8cc7c7ce59240ed76f9a28521720f02b6cac90dbe4cfb05ab",
+    "metrics.csv": "a8f4c76901e0dd526ec8bf175d13fac8ba342387a3f7cbf7c6cbfe53850be2f1",
+    "participant-metrics.csv": "e698950e69b4b9db24878d348bf2b3ca93f6a378417fe5b166b09a1778a52d27",
+    "per-class.csv": "a0e5a20890865e6a9cd06114c2040bc288d7baa0f4a26c18f0d0300943c21c36",
+    "predictions.csv": "8c3b3f574701b5a4e6130dd99452ebf2ede6fd35213c87fb7ce45fa7baabab4e",
+    "seed-metrics.csv": "a54dac746c7d89e1f0ae70048990f4daa2bee008883f6ab3ea7a6a1dc5455c22",
+    "study-summary.json": "347cde836b0fb665888c47ee3c1ba2a39a99c4a110d55405409b78f6f3aa94d3"
+  }
+}
