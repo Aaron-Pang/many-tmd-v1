@@ -13,11 +13,6 @@ nor_root = Path("/home/aaron/Documents/NOR Data/nor-tmd-data")
 sydney_root = Path("/home/aaron/Documents/NOR_Data/downloaded_sessions")
 
 #ingest_nor_tmd(input_dir=nor_root, labels={"bus": 0, "car": 1, "train": 2}, output_dir=Path("/home/kali/Documents/parquet-test-2"))
-
-print(discover_nor(output_dir))
-
-inventory_nor(output_dir)
-
 '''
 def is_unique(s):
     a = s.to_numpy()

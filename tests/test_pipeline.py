@@ -3,14 +3,18 @@ import shutil
 from contextlib import contextmanager
 
 import numpy as np
-import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
 from sydney_tmd_v2.cli import main
 from sydney_tmd_v2.config import validate_config
+<<<<<<< HEAD
 from sydney_tmd_v2.core import SENSORS, file_hash, read_json
 from sydney_tmd_v2.data import _snapshot_file_nor, load_nor, make_splits, prepare_nor
+=======
+from sydney_tmd_v2.core import read_json
+from sydney_tmd_v2.data import make_splits
+>>>>>>> parent of 1294f86 (Began fixing runtime bugs)
 from sydney_tmd_v2.reporting import confusion_chart, confusion_chart_names, report
 from sydney_tmd_v2.training import model
 
@@ -45,6 +49,7 @@ def test_session_split_keeps_sessions_together_and_samples_per_seed():
     assert splits == make_splits(cohort, config)
 
 
+<<<<<<< HEAD
 def test_load_nor_validates_session_metadata_and_duration():
     events = pd.DataFrame({
         "session_id": ["session-1", "session-1"],
@@ -125,6 +130,8 @@ def test_prepare_nor_snapshots_all_shards_for_each_session(tmp_path):
         assert all((run / file["snapshot"]).exists() for file in session["files"])
 
 
+=======
+>>>>>>> parent of 1294f86 (Began fixing runtime bugs)
 def test_both_model_families_accept_binary_labels():
     for params in ({"family": "xgboost", "n_estimators": 2, "max_depth": 2},
                    {"family": "random_forest", "n_estimators": 2}):
